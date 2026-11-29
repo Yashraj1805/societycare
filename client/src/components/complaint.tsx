@@ -29,6 +29,28 @@ import type { Complaint, MediaFile, Status, TimelineEvent } from '@/lib/types';
 const MAX_BYTES = 5 * 1024 * 1024;
 const OK_TYPES = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
 
+/**
+ * Downscale large photos to max 1600px JPEG before upload. Phone photos (3-8 MB)
+ * shrink to ~200-500 KB, which keeps multi-photo uploads under serverless body limits.
+ */
+async function compressImage(file: File): Promise<File> {
+  if (file.type === 'image/gif' || file.size < 400 * 1024) return file;
+  try {
+    const bitmap = await createImageBitmap(file);
+    const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    bitmap.close();
+    const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/jpeg', 0.82));
+    if (!blob || blob.size >= file.size) return file;
+    return new File([blob], file.name.replace(/\.\w+$/, '') + '.jpg', { type: 'image/jpeg' });
+  } catch {
+    return file; // unsupported decoder - upload the original
+  }
+}
+
 export function ImageUploader({ files, onChange, max = 5, label = 'Upload photos', compact }: { files: File[]; onChange: (f: File[]) => void; max?: number; label?: string; compact?: boolean }) {
   const input = useRef<HTMLInputElement>(null);
   const [error, setError] = useState('');
@@ -40,22 +62,23 @@ export function ImageUploader({ files, onChange, max = 5, label = 'Upload photos
     return () => urls.forEach((u) => URL.revokeObjectURL(u));
   }, [files]);
 
-  const add = (list: FileList | null) => {
+  const add = async (list: FileList | null) => {
     if (!list) return;
     setError('');
     const next = [...files];
-    for (const f of Array.from(list)) {
-      if (!OK_TYPES.includes(f.type)) {
-        setError(`${f.name}: only JPG, PNG, WEBP or GIF images are allowed`);
-        continue;
-      }
-      if (f.size > MAX_BYTES) {
-        setError(`${f.name} is larger than 5 MB`);
+    for (const original of Array.from(list)) {
+      if (!OK_TYPES.includes(original.type)) {
+        setError(`${original.name}: only JPG, PNG, WEBP or GIF images are allowed`);
         continue;
       }
       if (next.length >= max) {
         setError(`You can attach up to ${max} photos`);
         break;
+      }
+      const f = await compressImage(original);
+      if (f.size > MAX_BYTES) {
+        setError(`${original.name} is larger than 5 MB`);
+        continue;
       }
       next.push(f);
     }

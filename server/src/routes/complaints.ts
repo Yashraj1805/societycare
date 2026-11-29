@@ -138,7 +138,7 @@ router.post(
   '/',
   requireRole('RESIDENT'),
   upload.array('images', 6),
-  ah((req, res) => {
+  ah(async (req, res) => {
     const u = req.user!;
     const body = createSchema.parse(req.body);
     if (!CATEGORIES[body.category].includes(body.subcategory)) throw new HttpError(400, 'Select a valid subcategory');
@@ -162,7 +162,7 @@ router.post(
       flat: u.flat || '',
       priority: body.priority as Priority,
       status: 'SUBMITTED',
-      images: toMedia(files, 'complaint', actorOf(u)),
+      images: await toMedia(files, 'complaint', actorOf(u)),
       preferredVisitTime: body.preferredVisitTime,
       contactPhone: body.contactPhone,
       technicianId: null,
@@ -410,13 +410,13 @@ router.post(
   '/:id/progress',
   tech,
   upload.array('images', 6),
-  ah((req, res) => {
+  ah(async (req, res) => {
     const c = load(req);
     expect(c, ['ACCEPTED', 'IN_PROGRESS', 'ON_HOLD'], 'add progress');
     const body = z
       .object({ remarks: z.string().trim().max(1000).optional().default(''), kind: z.enum(['before', 'after', 'progress']).optional().default('progress') })
       .parse(req.body);
-    const media = toMedia(req.files as Express.Multer.File[], body.kind, actorOf(req.user!));
+    const media = await toMedia(req.files as Express.Multer.File[], body.kind, actorOf(req.user!));
     if (!body.remarks && media.length === 0) throw new HttpError(400, 'Add a remark or at least one photo');
     if (body.remarks) c.technicianRemarks.push({ id: uid(), by: actorOf(req.user!), text: body.remarks, at: nowIso() });
     c.evidence.push(...media);
@@ -431,11 +431,11 @@ router.post(
   '/:id/resolve',
   tech,
   upload.array('images', 6),
-  ah((req, res) => {
+  ah(async (req, res) => {
     const c = load(req);
     expect(c, ['IN_PROGRESS'], 'mark resolved');
     const { remarks } = requiredRemarks.parse(req.body);
-    const media = toMedia(req.files as Express.Multer.File[], 'after', actorOf(req.user!));
+    const media = await toMedia(req.files as Express.Multer.File[], 'after', actorOf(req.user!));
     const hasAfter = media.length > 0 || c.evidence.some((e) => e.kind === 'after');
     if (!hasAfter) throw new HttpError(400, 'Upload at least one "after" photo as completion evidence');
     c.evidence.push(...media);

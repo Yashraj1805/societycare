@@ -1,9 +1,14 @@
 node_modules
 dist
-.env
+*.tsbuildinfo
+.vercel
+
+# secrets / env files (keep the example)
+.env*
+!server/.env.example
+
+# local demo data
 server/data/db.json
 server/data/*.tmp
 server/uploads/*
 !server/uploads/.gitkeep
-*.tsbuildinfo
-.vercel

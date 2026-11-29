@@ -2,7 +2,7 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useState, t
 import { useQueryClient } from '@tanstack/react-query';
 import { io, type Socket } from 'socket.io-client';
 import { toast } from 'sonner';
-import { api, setUnauthorizedHandler, tokenStore } from './api';
+import { api, REALTIME, setUnauthorizedHandler, tokenStore } from './api';
 import type { Notification, SocietyRef, User } from './types';
 
 interface Session {
@@ -73,7 +73,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   // Realtime: authenticated socket that pushes notifications and complaint updates.
   useEffect(() => {
     const token = tokenStore.get();
-    if (!session || !token) return;
+    if (!session || !token || !REALTIME) return;
     const socket: Socket = io({ auth: { token }, transports: ['websocket', 'polling'] });
     socket.on('notification', (n: Notification) => {
       qc.invalidateQueries({ queryKey: ['notifications'] });

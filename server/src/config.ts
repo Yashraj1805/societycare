@@ -18,12 +18,20 @@ if (!jwtSecret || jwtSecret === 'change-me-to-a-long-random-secret') {
 export const config = {
   root: ROOT,
   isProd,
+  isVercel: !!process.env.VERCEL,
   port: Number(process.env.PORT || 4000),
   jwtSecret,
   jwtExpiresIn: process.env.JWT_EXPIRES_IN || '7d',
   clientOrigins: (process.env.CLIENT_ORIGIN || 'http://localhost:5173').split(',').map((s) => s.trim()),
   dbDriver: process.env.DB_DRIVER || 'json',
   dbFile: path.join(ROOT, 'data', process.env.DB_FILE || 'db.json'),
+  redis: {
+    url: process.env.KV_REST_API_URL || process.env.UPSTASH_REDIS_REST_URL || '',
+    token: process.env.KV_REST_API_TOKEN || process.env.UPSTASH_REDIS_REST_TOKEN || '',
+  },
+  mediaDriver: process.env.MEDIA_DRIVER || 'local',
   uploadsDir: path.join(ROOT, 'uploads'),
-  demoMode: !isProd && process.env.DEMO_MODE !== 'false',
+  // Demo panel: on by default in development; in production only when DEMO_MODE=true is set
+  // explicitly (used for the hosted client-demo environment).
+  demoMode: isProd ? process.env.DEMO_MODE === 'true' : process.env.DEMO_MODE !== 'false',
 };

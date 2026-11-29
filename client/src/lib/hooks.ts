@@ -1,15 +1,15 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { api, errMsg } from './api';
+import { api, errMsg, POLL_MS } from './api';
 import type { ActivityItem, Analytics, Complaint, Notification, Settings, Society, User } from './types';
 
 export function useComplaints(params: Record<string, string | undefined> = {}) {
   const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v) as [string, string][]).toString();
-  return useQuery({ queryKey: ['complaints', qs], queryFn: () => api<Complaint[]>(`/complaints${qs ? `?${qs}` : ''}`) });
+  return useQuery({ queryKey: ['complaints', qs], queryFn: () => api<Complaint[]>(`/complaints${qs ? `?${qs}` : ''}`), refetchInterval: POLL_MS });
 }
 
 export function useComplaint(id: string | undefined) {
-  return useQuery({ queryKey: ['complaint', id], queryFn: () => api<Complaint>(`/complaints/${id}`), enabled: !!id, retry: false });
+  return useQuery({ queryKey: ['complaint', id], queryFn: () => api<Complaint>(`/complaints/${id}`), enabled: !!id, retry: false, refetchInterval: POLL_MS });
 }
 
 export function useAnalytics(societyId?: string) {
@@ -23,7 +23,7 @@ export function useNotifications() {
   return useQuery({
     queryKey: ['notifications'],
     queryFn: () => api<{ unread: number; items: Notification[] }>('/notifications'),
-    refetchInterval: 30000,
+    refetchInterval: POLL_MS || 30000,
   });
 }
 

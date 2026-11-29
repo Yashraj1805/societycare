@@ -1,13 +1,10 @@
 /**
- * Deterministic demo seed: 2 societies, 25 users, ~60 complaints spread over the
+ * Deterministic demo seed: 2 societies, 19 users, ~70 complaints spread over the
  * last six months with full, consistent timelines, evidence, feedback,
  * notifications and an activity feed. Everything the dashboards show is derived
  * from this data at request time.
  */
-import fs from 'fs';
-import path from 'path';
 import bcrypt from 'bcryptjs';
-import { config } from './config';
 import { DEMO_PASSWORD } from './routes/auth';
 import type { ActivityLog, Actor, Complaint, DB, MediaFile, Notification, Priority, Society, Specialization, Status, User } from './types';
 import { uid } from './lib/util';
@@ -94,10 +91,14 @@ const PALETTE: Record<string, [string, string]> = {
   Other: ['#f1f5f9', '#64748b'],
 };
 
-function svgPhoto(category: string, caption: string, variant: 'complaint' | 'before' | 'after') {
-  const [bg, fg] = variant === 'after' ? ['#dcfce7', '#16a34a'] : PALETTE[category] ?? PALETTE.Other;
+/** Placeholder "photo" for seed data. Served by GET /api/media/placeholder.svg (no file storage needed). */
+export function svgPhoto(rawCategory: string, rawCaption: string, rawVariant: string) {
+  const category = rawCategory in PALETTE ? rawCategory : 'Other';
+  const variant = rawVariant === 'after' || rawVariant === 'before' ? rawVariant : 'complaint';
+  const caption = rawCaption.slice(0, 60);
+  const [bg, fg] = variant === 'after' ? ['#dcfce7', '#16a34a'] : PALETTE[category];
   const tag = variant === 'after' ? 'AFTER' : variant === 'before' ? 'BEFORE' : 'SITE PHOTO';
-  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="600" viewBox="0 0 800 600">
 <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="${bg}"/><stop offset="1" stop-color="#ffffff"/></linearGradient>
 <pattern id="p" width="40" height="40" patternUnits="userSpaceOnUse"><path d="M40 0H0V40" fill="none" stroke="${fg}" stroke-opacity=".08"/></pattern></defs>
@@ -112,11 +113,8 @@ function svgPhoto(category: string, caption: string, variant: 'complaint' | 'bef
 }
 
 function writeSeedImage(category: string, caption: string, variant: 'complaint' | 'before' | 'after', by: Actor, at: string): MediaFile {
-  const dir = path.join(config.uploadsDir, 'seed');
-  fs.mkdirSync(dir, { recursive: true });
-  const name = `${uid()}.svg`;
-  fs.writeFileSync(path.join(dir, name), svgPhoto(category, caption, variant));
-  return { id: uid(), url: `/uploads/seed/${name}`, name: `${variant}-${caption.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}.svg`, kind: variant, uploadedBy: by, at };
+  const qs = new URLSearchParams({ c: category, t: caption, v: variant }).toString();
+  return { id: uid(), url: `/api/media/placeholder.svg?${qs}`, name: `${variant}-${caption.toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 40)}.svg`, kind: variant, uploadedBy: by, at };
 }
 
 // ---------- builders ----------
@@ -125,10 +123,6 @@ export function buildSeed(): DB {
   const now = Date.now();
   const iso = (t: number) => new Date(t).toISOString();
   const passwordHash = bcrypt.hashSync(DEMO_PASSWORD, 10);
-
-  if (fs.existsSync(path.join(config.uploadsDir, 'seed'))) {
-    fs.rmSync(path.join(config.uploadsDir, 'seed'), { recursive: true, force: true });
-  }
 
   const societies: Society[] = [
     {

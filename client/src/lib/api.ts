@@ -1,5 +1,10 @@
 const TOKEN_KEY = 'societycare.token';
 
+/** Socket.IO push is available on the long-running Node server; serverless hosts (Vercel) fall back to polling. */
+export const REALTIME = import.meta.env.VITE_REALTIME !== 'false';
+/** Poll interval used when realtime push is unavailable. */
+export const POLL_MS = REALTIME ? false : 15_000;
+
 export const tokenStore = {
   get: () => {
     try {

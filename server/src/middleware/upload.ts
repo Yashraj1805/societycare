@@ -1,6 +1,7 @@
 import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
+import { put } from '@vercel/blob';
 import { config } from '../config';
 import { uid, nowIso } from '../lib/util';
 import type { Actor, MediaFile } from '../types';
@@ -13,16 +14,20 @@ const EXT: Record<string, string> = {
   'image/gif': '.gif',
 };
 
-const storage = multer.diskStorage({
-  destination: (_req, _file, cb) => {
-    const month = new Date().toISOString().slice(0, 7);
-    const dir = path.join(config.uploadsDir, month);
-    fs.mkdirSync(dir, { recursive: true });
-    cb(null, dir);
-  },
-  // Random, unguessable file names - original names are never used on disk.
-  filename: (_req, file, cb) => cb(null, `${uid()}${EXT[file.mimetype] || '.bin'}`),
-});
+const useBlob = config.mediaDriver === 'blob';
+
+// MEDIA_DRIVER=blob keeps files in memory and uploads them to Vercel Blob;
+// otherwise files go to server/uploads under random, unguessable names.
+const storage = useBlob
+  ? multer.memoryStorage()
+  : multer.diskStorage({
+      destination: (_req, _file, cb) => {
+        const dir = path.join(config.uploadsDir, new Date().toISOString().slice(0, 7));
+        fs.mkdirSync(dir, { recursive: true });
+        cb(null, dir);
+      },
+      filename: (_req, file, cb) => cb(null, `${uid()}${EXT[file.mimetype] || '.bin'}`),
+    });
 
 export const upload = multer({
   storage,
@@ -33,9 +38,19 @@ export const upload = multer({
   },
 });
 
-export function toMedia(files: Express.Multer.File[] | undefined, kind: MediaFile['kind'], by: Actor): MediaFile[] {
-  return (files || []).map((f) => {
-    const rel = path.relative(config.uploadsDir, f.path).split(path.sep).join('/');
-    return { id: uid(), url: `/uploads/${rel}`, name: f.originalname.slice(0, 120), kind, uploadedBy: by, at: nowIso() };
-  });
+export async function toMedia(files: Express.Multer.File[] | undefined, kind: MediaFile['kind'], by: Actor): Promise<MediaFile[]> {
+  const list = files || [];
+  return Promise.all(
+    list.map(async (f) => {
+      let url: string;
+      if (useBlob) {
+        const key = `uploads/${new Date().toISOString().slice(0, 7)}/${uid()}${EXT[f.mimetype] || '.bin'}`;
+        const blob = await put(key, f.buffer, { access: 'public', contentType: f.mimetype });
+        url = blob.url;
+      } else {
+        url = `/uploads/${path.relative(config.uploadsDir, f.path).split(path.sep).join('/')}`;
+      }
+      return { id: uid(), url, name: f.originalname.slice(0, 120), kind, uploadedBy: by, at: nowIso() };
+    }),
+  );
 }

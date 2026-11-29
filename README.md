@@ -129,9 +129,28 @@ Everything else (JWT auth, authorization, workflow rules, notifications, Socket.
 
 ---
 
+## Hosted demo on Vercel
+
+The repo deploys to Vercel as-is (`vercel.json`):
+- The client is built to `client/dist` and served as a static SPA.
+- `api/index.ts` runs the same Express app as a serverless function for every `/api/*` request.
+- **Data**: `DB_DRIVER=redis` stores the dataset in **Upstash Redis** (free tier, via the Vercel Marketplace), as one gzip-compressed document. Each request reads the latest copy and writes changes back before responding, so every serverless instance sees the same data. Demo data is seeded automatically the first time the database is empty.
+- **Photos**: `MEDIA_DRIVER=blob` uploads to **Vercel Blob**. The browser compresses photos to at most 1600 px before upload, which keeps requests under Vercel's 4.5 MB body limit.
+- **Live updates**: Socket.IO needs a long-running server, so on Vercel the client polls every 15 seconds instead (`VITE_REALTIME=false`).
+
+Project environment variables: `JWT_SECRET` (sensitive), `DB_DRIVER=redis`, `MEDIA_DRIVER=blob`, `DEMO_MODE=true` (hosted demo only), `VITE_REALTIME=false`. `KV_REST_API_URL`, `KV_REST_API_TOKEN` and `BLOB_READ_WRITE_TOKEN` are added automatically when the storage is connected.
+
+To reset the hosted demo data (for example after a rehearsal):
+```bash
+vercel env pull .env.vercel --environment production   # git-ignored; contains secrets
+cd server && npx tsx --env-file=../.env.vercel src/seed-cli.ts
+```
+Or delete the `societycare:db` key in the Upstash console; the next request re-seeds.
+
 ## Known limitations
 
 - **Single-process storage.** The JSON adapter is meant for demos: one API instance, a small dataset, and the whole file is rewritten on every save. Use MongoDB before going live.
+- **Redis adapter (Vercel) is last-write-wins.** It stores the whole dataset as one document, so if two people save at the same instant, one change can be lost. That's fine for a demo, not for production traffic.
 - **Mongo / Cloudinary adapters are not included.** They are the next step (see Production) and have not been written or tested.
 - **Uploaded images are public to anyone who has the URL.** File names are random UUIDs, so they can't be guessed, but they aren't behind authentication. Production should use signed Cloudinary/S3 URLs.
 - JWTs are stateless: "logout" discards the token in the browser, and a stolen token stays valid until it expires (deactivating the account blocks it straight away). Consider refresh tokens plus a deny-list.
