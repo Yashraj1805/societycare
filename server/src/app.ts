@@ -6,7 +6,7 @@ import helmet from 'helmet';
 import multer from 'multer';
 import { ZodError } from 'zod';
 import { config } from './config';
-import { flushDb, isRemoteDb, loadDb, setDb } from './db/store';
+import { acquireLock, flushDb, hasDb, isRemoteDb, loadDb, releaseLock, setDb, withRequestDb } from './db/store';
 import { buildSeed, svgPhoto } from './seed';
 import { HttpError } from './lib/util';
 import authRoutes from './routes/auth';
@@ -48,33 +48,52 @@ app.get('/api/media/placeholder.svg', (req, res) => {
 
 app.get('/api/health', (_req, res) => res.json({ ok: true, storage: config.dbDriver, media: config.mediaDriver, demoMode: config.demoMode, time: new Date().toISOString() }));
 
-// Remote storage: re-read the shared dataset on every request and write changes back
-// before the response leaves, so all serverless instances stay consistent.
+// Remote storage (serverless): each request gets a private copy of the latest dataset.
+// Writes hold a distributed lock from load to save and are flushed before the response,
+// so concurrent requests on any number of instances never lose each other's changes.
 if (isRemoteDb) {
-  let initialised = false;
-  app.use('/api', async (_req: Request, res: Response, next: NextFunction) => {
-    try {
-      if (!initialised) {
-        await initDb();
-        initialised = true;
-      } else {
-        await loadDb();
-      }
-      const json = res.json.bind(res);
-      res.json = ((body: unknown) => {
-        flushDb()
-          .then(() => json(body))
-          .catch((err) => {
-            console.error('[db] flush failed', err);
-            res.status(500);
-            json({ error: 'Could not save your change. Please try again.' });
-          });
-        return res;
-      }) as Response['json'];
-      next();
-    } catch (err) {
-      next(err);
-    }
+  app.use('/api', (req: Request, res: Response, next: NextFunction) => {
+    const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);
+    (async () => {
+      let lock = isWrite ? await acquireLock() : null;
+      let released = false;
+      const release = async () => {
+        if (lock && !released) {
+          released = true;
+          await releaseLock(lock);
+        }
+      };
+      res.on('close', () => void release()); // safety net if the response ends unexpectedly
+
+      await withRequestDb(async () => {
+        try {
+          // First request ever: seed demo data (under the lock so it happens exactly once).
+          if (!hasDb()) {
+            if (!lock) lock = await acquireLock();
+            if (!(await loadDb())) await setDb(buildSeed());
+          }
+          const json = res.json.bind(res);
+          res.json = ((body: unknown) => {
+            // Persist only successful requests: a failed request never saves partial changes.
+            const persist = res.statusCode < 400 ? flushDb() : Promise.resolve();
+            persist
+              .then(release)
+              .then(() => json(body))
+              .catch(async (err) => {
+                console.error('[db] save failed', err);
+                await release();
+                res.status(500);
+                json({ error: 'Could not save your change. Please try again.' });
+              });
+            return res;
+          }) as Response['json'];
+          next();
+        } catch (err) {
+          await release();
+          next(err);
+        }
+      });
+    })().catch(next);
   });
 }
 
