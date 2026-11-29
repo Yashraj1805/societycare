@@ -1,0 +1,16 @@
+{
+  "name": "societycare",
+  "private": true,
+  "version": "1.0.0",
+  "description": "SocietyCare - Multi-Society Maintenance Management Platform",
+  "scripts": {
+    "install:all": "npm install && npm --prefix server install && npm --prefix client install",
+    "dev": "concurrently -n api,web -c blue,green \"npm --prefix server run dev\" \"npm --prefix client run dev\"",
+    "seed": "npm --prefix server run seed",
+    "build": "npm --prefix server run build && npm --prefix client run build",
+    "test": "npm --prefix server run test"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.0"
+  }
+}
